@@ -11,7 +11,7 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal, engine
 from .models import Base, Role, User
-from .routers import auth, dashboard, datasets, orch, projects, training, users
+from .routers import auth, dashboard, datasets, llm, orch, pipeline, projects, training, users
 from .security import DEFAULT_QUOTAS, hash_password
 
 @asynccontextmanager
@@ -20,11 +20,11 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(lifespan=lifespan, title="AI Factory", version="1.0.0-phase1", docs_url="/api/docs", openapi_url="/api/openapi.json",
+app = FastAPI(lifespan=lifespan, title="AI Factory", version="1.3.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
               description="Training platform and GPU orchestration for NVIDIA DGX: users, datasets, training, GPU sessions, MIG, metering.")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-for r in (auth, users, projects, datasets, training, dashboard, orch):
+for r in (auth, users, projects, datasets, training, dashboard, orch, pipeline, llm):
     app.include_router(r.router)
 
 

@@ -237,6 +237,12 @@ class OnnxExport(Base):  # Phase 2
     log: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[JobStatus] = mapped_column(Enum(JobStatus, native_enum=False, length=20), default=JobStatus.queued)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    graph: Mapped[dict] = mapped_column(JSON, default=dict)  # inputs/outputs: name, Triton data type, dims
+    label_agreement: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ort_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class TensorRTEngine(Base):  # Phase 2
@@ -252,6 +258,10 @@ class TensorRTEngine(Base):  # Phase 2
     log: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[JobStatus] = mapped_column(Enum(JobStatus, native_enum=False, length=20), default=JobStatus.queued)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    max_batch: Mapped[int] = mapped_column(Integer, default=64)
+    gpu_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Deployment(Base):  # Phase 3
@@ -264,6 +274,9 @@ class Deployment(Base):  # Phase 3
     status: Mapped[str] = mapped_column(String(20), default="stopped")
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    onnx_export_id: Mapped[int | None] = mapped_column(ForeignKey("onnx_exports.id", ondelete="SET NULL"), nullable=True)
+    engine_id: Mapped[int | None] = mapped_column(ForeignKey("tensorrt_engines.id", ondelete="SET NULL"), nullable=True)
+    message: Mapped[str] = mapped_column(Text, default="")
 
 
 class InferenceLog(Base):  # Phase 3

@@ -29,6 +29,10 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for Phases 2–6 and [docs/DELIVERABLES.m
 - **Model registry** with download.
 - **CPU mode**: with no GPU visible, everything runs on CPU and the interface says so.
 
+## Model pipeline and LLM
+
+Trained model → ONNX export (validated with ONNX Runtime) → TensorRT engine and benchmark on a B200 → Triton Inference Server deployment → inference from the browser or the API. LLM chat with a large model served on the DGX (vLLM), or a small open model in the browser. See [docs/PIPELINE.md](docs/PIPELINE.md).
+
 ## Public demo on Render
 
 `render.yaml` deploys a simulation-mode demo (two labelled simulated DGX B200 machines) as one free web service: open https://dashboard.render.com/blueprint/new?repo=https://github.com/Sjankatti/DGXB200_ORCHESTRATION, enter an admin password, Apply. The demo database lives in the container and resets on every deploy or restart; the free service sleeps when unused. Model training runs on CPU with scikit-learn models (Random Forest, Logistic Regression, Gradient Boosting, SVM, TF-IDF text); PyTorch models need the GPU worker.
@@ -65,7 +69,7 @@ python -m app.worker                           # terminal 2 (training worker)
 cd ../frontend && npm install && npm run dev   # http://localhost:5173, proxies /api to :8000
 ```
 
-Tests: `cd backend && pytest -q` (43 tests: auth and RBAC, datasets and ZIP safety, training, and GPU orchestration including the 10 acceptance tests).
+Tests: `cd backend && pytest -q` (49 tests: auth and RBAC, datasets and ZIP safety, training, and GPU orchestration including the 10 acceptance tests).
 
 Run the orchestration services next to the API in development: `AIF_SIMULATE=true python -m app.orch.services all`.
 

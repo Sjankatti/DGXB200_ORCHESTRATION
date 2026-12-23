@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     agent_bootstrap_token: str = ""                           # shared secret DGX agents use to register
     metrics_token: str = ""                                   # optional bearer token for /metrics
     sim_upstream: str = "api:8000"                            # where nginx reaches the API for simulated sessions
+    triton_url: str = ""                                      # Triton HTTP endpoint, e.g. http://triton:8000 (GPU servers)
+    triton_repo: str = ""                                     # model repository shared with Triton (default <storage>/triton_models)
+    llm_url: str = ""                                         # OpenAI-compatible LLM server on the DGX, e.g. http://llm:8000/v1
+    llm_api_key: str = ""                                     # optional bearer token for that server
 
 
 settings = Settings()

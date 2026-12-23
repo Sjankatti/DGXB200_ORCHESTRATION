@@ -20,14 +20,16 @@ import Sessions from "./pages/Sessions";
 import Infra from "./pages/Infra";
 import Usage from "./pages/Usage";
 import Policies from "./pages/Policies";
+import Pipeline, { Deployments, PipelineIndex } from "./pages/Pipeline";
+import Llm from "./pages/Llm";
 
 type Ctx = { user: User | null; setUser: (u: User | null) => void; logout: () => void };
 export const AuthCtx = createContext<Ctx>({ user: null, setUser: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthCtx);
 
 const NAV: [string, string, number?][] = [
-  ["/", "Dashboard"], ["/gpu/request", "Request GPU"], ["/sessions", "My GPU sessions"], ["/usage", "Usage & billing"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/onnx", "ONNX Conversion", 2],
-  ["/tensorrt", "TensorRT Optimization", 2], ["/triton", "Triton Inference", 3], ["/llm", "LLM Hosting", 4],
+  ["/", "Dashboard"], ["/gpu/request", "Request GPU"], ["/sessions", "My GPU sessions"], ["/usage", "Usage & billing"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/pipeline", "ONNX · TensorRT pipeline"],
+  ["/triton", "Triton Inference"], ["/llm", "LLM chat & hosting"],
   ["/finetune", "LLM Fine-Tuning", 5], ["/models", "Model Registry"], ["/gpu", "Training GPU monitor"], ["/api-playground", "API Playground"],
   ["/projects", "Projects"], ["/account", "My account & API keys"],
 ];
@@ -79,10 +81,12 @@ function Shell() {
             <Route path="/users" element={isAdmin(user) ? <Users /> : <Navigate to="/" />} />
             <Route path="/admin" element={isAdmin(user) ? <Users tab="audit" /> : <Navigate to="/" />} />
             <Route path="/api-playground" element={<Later kind="api" />} />
-            <Route path="/onnx" element={<Later kind="onnx" />} />
-            <Route path="/tensorrt" element={<Later kind="tensorrt" />} />
-            <Route path="/triton" element={<Later kind="triton" />} />
-            <Route path="/llm" element={<Later kind="llm" />} />
+            <Route path="/pipeline" element={<PipelineIndex />} />
+            <Route path="/pipeline/:vid" element={<Pipeline />} />
+            <Route path="/onnx" element={<Navigate to="/pipeline" />} />
+            <Route path="/tensorrt" element={<Navigate to="/pipeline" />} />
+            <Route path="/triton" element={<Deployments />} />
+            <Route path="/llm" element={<Llm />} />
             <Route path="/finetune" element={<Later kind="finetune" />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

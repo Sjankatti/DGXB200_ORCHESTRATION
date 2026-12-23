@@ -19,6 +19,10 @@ x-common-env: &common-env
   AIF_NGC_TAG: ${NGC_TAG:-26.11}
   AIF_SMTP_HOST: ${AIF_SMTP_HOST:-}
   AIF_SMTP_FROM: ${AIF_SMTP_FROM:-}
+  AIF_TRITON_URL: ${AIF_TRITON_URL:-}           # http://triton:8000 when the triton profile runs
+  AIF_TRITON_REPO: /data/triton_models
+  AIF_LLM_URL: ${AIF_LLM_URL:-}                 # http://llm:8000/v1 when the llm profile runs
+  AIF_LLM_API_KEY: ${AIF_LLM_API_KEY:-}
 
 services:
   db:
@@ -97,6 +101,37 @@ services:
     volumes: [mlflow:/mlflow]
     ports: ["127.0.0.1:5000:5000"]
 
+  triton:   # NVIDIA Triton Inference Server for models deployed from the model pipeline (GPU server only)
+    profiles: [triton]
+    image: nvcr.io/nvidia/tritonserver:${NGC_TAG:-26.11}-py3   # confirm the month tag on NGC
+    restart: unless-stopped
+    command: ["sh", "-c", "mkdir -p /data/triton_models && exec tritonserver --model-repository=/data/triton_models --model-control-mode=explicit --exit-on-error=false"]
+    environment: { NVIDIA_VISIBLE_DEVICES: "${TRITON_GPU_IDS:-0}" }
+    volumes: [storage:/data]
+    shm_size: 2g
+    deploy:
+      resources:
+        reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/v2/health/ready"]
+      interval: 15s
+      retries: 20
+
+  llm:   # OpenAI-compatible LLM server (vLLM) for the LLM chat page (GPU server only)
+    profiles: [llm]
+    image: nvcr.io/nvidia/vllm:${NGC_TAG:-26.11}-py3            # confirm the month tag on NGC
+    restart: unless-stopped
+    command: ["vllm", "serve", "${LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}", "--host", "0.0.0.0", "--port", "8000",
+              "--gpu-memory-utilization", "0.90", "--max-model-len", "${LLM_MAX_LEN:-16384}", "--served-model-name", "${LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}"]
+    environment:
+      NVIDIA_VISIBLE_DEVICES: "${LLM_GPU_IDS:-1}"
+      HF_TOKEN: ${HF_TOKEN:-}               # only for gated models such as Llama
+    volumes: [hfcache:/root/.cache/huggingface]
+    ipc: host
+    deploy:
+      resources:
+        reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] }
+
   prometheus:
     profiles: [monitoring]
     image: prom/prometheus:v2.55.1
@@ -114,4 +149,4 @@ services:
       - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3000:3000"]
 
-volumes: { pgdata: {}, storage: {}, mlflow: {}, prometheus: {} }
+volumes: { pgdata: {}, storage: {}, mlflow: {}, prometheus: {}, hfcache: {} }

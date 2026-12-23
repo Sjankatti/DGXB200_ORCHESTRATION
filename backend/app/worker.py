@@ -137,6 +137,44 @@ def run_job(job_id: int):
         db.close()
 
 
+# ================================================================== pipeline jobs (child process)
+def run_pipeline(kind: str, pid: int):
+    """ONNX export (CPU is enough) or TensorRT engine build (needs a GPU), logged on the row itself."""
+    from .models import OnnxExport, TensorRTEngine
+    db = SessionLocal()
+    row = db.get(OnnxExport if kind == "onnx" else TensorRTEngine, pid)
+
+    def log(msg):
+        row.log = (row.log + "\n" + str(msg)).strip()[-8000:]
+        db.commit()
+    try:
+        if kind == "onnx":
+            from .pipeline import onnx_export
+            v = db.get(ModelVersion, row.model_version_id)
+            job = db.get(TrainingJob, v.training_job_id) if v.training_job_id else None
+            ds = db.get(DatasetVersion, job.dataset_version_id) if job else None
+            r = onnx_export.export(v, ds.path if ds else None, row.opset, log)
+            row.path, row.valid, row.max_abs_diff, row.label_agreement = r["path"], r["valid"], r["max_abs_diff"], r["label_agreement"]
+            row.graph, row.ort_ms, row.size_bytes = r["graph"], r["ort_ms"], Path(r["path"]).stat().st_size
+            row.input_shape = r["graph"]["inputs"][0]["dims"] if r["graph"]["inputs"] else []
+        else:
+            from .models import OnnxExport as _O
+            from .pipeline import tensorrt_build
+            exp = db.get(_O, row.onnx_export_id)
+            r = tensorrt_build.build(exp.path, row.id, row.precision, row.max_batch, log=log)
+            row.path, row.gpu_name, row.trt_version = r["path"], r["gpu_name"], r["trt_version"]
+            row.profile, row.benchmark = r["profile"], r["benchmark"]
+        row.status = JobStatus.succeeded
+    except Exception as e:
+        row.status = JobStatus.failed
+        log(f"Failed: {e}")
+        print(traceback.format_exc(), file=sys.stderr)
+    finally:
+        row.finished_at = utcnow()
+        db.commit()
+        db.close()
+
+
 def register_model(db, job: TrainingJob, res: dict):
     name = job.name
     m = db.scalar(select(RegisteredModel).where(RegisteredModel.project_id == job.project_id, RegisteredModel.name == name))
@@ -170,6 +208,7 @@ def _child_limits():
 class Scheduler:
     def __init__(self):
         self.running: dict[int, tuple[subprocess.Popen, int | None, float]] = {}  # job id -> (proc, gpu, start)
+        self.pipes: dict[tuple[str, int], tuple[subprocess.Popen, int | None, float]] = {}  # (onnx|trt, id) -> ...
         self.stop = False
         self.last_report = 0.0
 
@@ -213,8 +252,72 @@ class Scheduler:
                     cpu_slots -= 1
                 self.launch(db, job)
             db.commit()
+            self.pipeline_tick(db, free, cpu_slots)
         finally:
             db.close()
+
+    def pipeline_tick(self, db, free: list[int], cpu_slots: int):
+        from .models import OnnxExport, TensorRTEngine
+        busy = {g for (_, g, _) in self.pipes.values() if g is not None}
+        free = [g for g in free if g not in busy]
+        cpu_slots -= sum(1 for (_, g, _) in self.pipes.values() if g is None)
+        for row in db.scalars(select(OnnxExport).where(OnnxExport.status == JobStatus.queued).order_by(OnnxExport.id)).all():
+            if cpu_slots <= 0:
+                break
+            cpu_slots -= 1
+            self.launch_pipe(db, "onnx", row, None)
+        for row in db.scalars(select(TensorRTEngine).where(TensorRTEngine.status == JobStatus.queued).order_by(TensorRTEngine.id)).all():
+            if not self.gpus():
+                row.status, row.finished_at = JobStatus.failed, utcnow()
+                row.log = (row.log + "\nTensorRT engines are built on an NVIDIA GPU, and no GPU is visible to this worker. "
+                           "Run this step on a DGX B200; the demo server has no GPU.").strip()
+                continue
+            want = row.gpu_index if row.gpu_index is not None else (free[0] if free else None)
+            if want is None or want not in free:
+                continue
+            free.remove(want)
+            row.gpu_index = want
+            self.launch_pipe(db, "trt", row, want)
+        db.commit()
+
+    def launch_pipe(self, db, kind: str, row, gpu: int | None):
+        env = {k: v for k, v in os.environ.items() if k not in ("AIF_JWT_SECRET", "AIF_ADMIN_PASSWORD")}
+        env["CUDA_VISIBLE_DEVICES"] = "" if gpu is None else str(gpu)
+        if gpu is not None:
+            db.add(GpuAllocation(gpu_index=gpu, user_id=row.user_id, job_kind="tensorrt", job_id=row.id, kind="exclusive",
+                                 lock_key=_gpu_lock_key(db, gpu)))
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                return
+        row.status = JobStatus.running
+        db.commit()
+        log = open(Path(settings.storage_dir) / "checkpoints" / f"{kind}_{row.id}.log", "w")
+        p = subprocess.Popen([sys.executable, "-m", "app.worker", "pipe", kind, str(row.id)], env=env, stdout=log,
+                             stderr=subprocess.STDOUT, preexec_fn=_child_limits, start_new_session=True)
+        self.pipes[(kind, row.id)] = (p, gpu, time.time())
+
+    def reap_pipes(self):
+        from .models import OnnxExport, TensorRTEngine
+        for (kind, rid), (p, g, t0) in list(self.pipes.items()):
+            if p.poll() is None:
+                continue
+            del self.pipes[(kind, rid)]
+            db = SessionLocal()
+            try:
+                row = db.get(OnnxExport if kind == "onnx" else TensorRTEngine, rid)
+                if row and row.status == JobStatus.running:
+                    row.status, row.finished_at = JobStatus.failed, utcnow()
+                    row.log = (row.log + f"\nWorker process exited with code {p.returncode}.").strip()
+                if g is not None:
+                    a = db.scalar(select(GpuAllocation).where(GpuAllocation.job_id == rid, GpuAllocation.job_kind == "tensorrt",
+                                                              GpuAllocation.ended_at.is_(None)))
+                    if a:
+                        a.ended_at = utcnow()
+                db.commit()
+            finally:
+                db.close()
 
     def launch(self, db, job: TrainingJob):
         # The child gets no web secrets: it only needs the database URL and storage path.
@@ -271,6 +374,7 @@ class Scheduler:
 
     def reap(self):
         self.enforce_limits()
+        self.reap_pipes()
         for jid, (p, g, t0) in list(self.running.items()):
             if p.poll() is None:
                 continue
@@ -311,6 +415,20 @@ class Scheduler:
         for j in db.scalars(select(TrainingJob).where(TrainingJob.status == JobStatus.running)):
             j.status, j.finished_at = JobStatus.failed, utcnow()
             j.message = (j.message + "\nInterrupted: the worker restarted.").strip()
+        from .models import OnnxExport, TensorRTEngine
+        for M in (OnnxExport, TensorRTEngine):
+            for r in db.scalars(select(M).where(M.status == JobStatus.running)):
+                r.status, r.finished_at = JobStatus.failed, utcnow()
+                r.log = (r.log + "\nInterrupted: the worker restarted.").strip()
+        try:
+            from .models import OrchSetting
+            from .pipeline import tensorrt_build
+            caps = tensorrt_build.available() | {"gpus": self.gpus()}
+            row = db.get(OrchSetting, "worker_caps") or OrchSetting(key="worker_caps")
+            row.value = caps
+            db.merge(row)
+        except Exception:
+            traceback.print_exc()
         db.commit()
         db.close()
 
@@ -318,5 +436,7 @@ class Scheduler:
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "run":
         run_job(int(sys.argv[2]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "pipe":
+        run_pipeline(sys.argv[2], int(sys.argv[3]))
     else:
         Scheduler().loop()
