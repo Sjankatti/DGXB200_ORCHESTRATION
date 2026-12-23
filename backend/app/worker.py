@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from .config import settings
 from .db import SessionLocal
@@ -151,6 +152,14 @@ def register_model(db, job: TrainingJob, res: dict):
 
 
 # ================================================================== scheduler (parent process)
+def _gpu_lock_key(db, index: int):
+    from .models import DgxMachine, GpuDevice
+    host = os.environ.get("AIF_MACHINE_HOSTNAME") or __import__("socket").gethostname()
+    g = db.scalar(select(GpuDevice).join(DgxMachine, DgxMachine.id == GpuDevice.machine_id)
+                  .where(DgxMachine.hostname == host, GpuDevice.index == index))
+    return f"gpu:{g.uuid}" if g and g.uuid and not g.mig_enabled else None
+
+
 def _child_limits():
     """Runs in each training child before exec: lower priority, no core dumps, bounded file handles."""
     import resource
@@ -215,7 +224,18 @@ class Scheduler:
         else:
             env["CUDA_VISIBLE_DEVICES"] = str(job.gpu_index)
             env["AIF_PHYSICAL_GPU"] = str(job.gpu_index)
-            db.add(GpuAllocation(gpu_index=job.gpu_index, user_id=job.user_id, job_kind="training", job_id=job.id))
+            # Share the orchestrator's device registry: if this worker's machine is a registered DGX, the GPU is
+            # locked like any GPU session, so a training job and a session can never hold the same GPU.
+            lock = _gpu_lock_key(db, job.gpu_index)
+            db.add(GpuAllocation(gpu_index=job.gpu_index, user_id=job.user_id, job_kind="training", job_id=job.id,
+                                 kind="exclusive", lock_key=lock))
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                job.message = f"GPU {job.gpu_index} is allocated to a GPU session; waiting."
+                db.commit()
+                return
         job.status, job.started_at = JobStatus.running, utcnow()
         db.commit()
         log = open(Path(settings.storage_dir) / "checkpoints" / f"job_{job.id}.log", "w")

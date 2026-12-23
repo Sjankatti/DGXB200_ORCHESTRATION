@@ -1,0 +1,28 @@
+# Node agent on every GPU node: NVML discovery and heartbeats; pods are created by the orchestrator.
+# Runs privileged on purpose (nvidia-smi MIG changes); users' pods never are.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: aif-agent, namespace: aif-system }
+spec:
+  selector: { matchLabels: { app: aif-agent } }
+  template:
+    metadata: { labels: { app: aif-agent } }
+    spec:
+      nodeSelector: { nvidia.com/gpu.present: "true" }
+      tolerations: [{ key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }]
+      hostPID: true
+      runtimeClassName: nvidia
+      containers:
+        - name: agent
+          image: REGISTRY/aif-agent:latest        # built from backend/Dockerfile.agent
+          env:
+            - { name: AIF_API, value: "http://aif-api.aif-system.svc.cluster.local:8000" }
+            - { name: AIF_AGENT_BACKEND, value: kubernetes }
+            - { name: AIF_NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+            - { name: AIF_AGENT_BIND_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: AIF_AGENT_BOOTSTRAP, valueFrom: { secretKeyRef: { name: aif-secrets, key: AIF_AGENT_BOOTSTRAP_TOKEN } } }
+            - { name: NVIDIA_VISIBLE_DEVICES, value: all }
+            - { name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility" }
+          securityContext: { privileged: true }
+          volumeMounts: [{ name: state, mountPath: /var/lib/aif-agent }]
+      volumes: [{ name: state, hostPath: { path: /var/lib/aif-agent, type: DirectoryOrCreate } }]

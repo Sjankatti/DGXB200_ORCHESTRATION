@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
     mlflow_tracking_uri: str = ""                             # e.g. http://mlflow:5000
     worker_poll_seconds: float = 2.0
+    cookie_secure: bool = False                               # set true behind HTTPS
+    simulate: bool = False                                    # labelled simulated DGX fleet (no hardware)
+    sim_machines: int = 2
+    agent_bootstrap_token: str = ""                           # shared secret DGX agents use to register
+    metrics_token: str = ""                                   # optional bearer token for /metrics
+    sim_upstream: str = "api:8000"                            # where nginx reaches the API for simulated sessions
 
 
 settings = Settings()

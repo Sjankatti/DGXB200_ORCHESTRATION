@@ -1,0 +1,16 @@
+# Alternative to the container: systemd unit (copy backend/app to /opt/aif-agent/app, pip install the agent deps).
+[Unit]
+Description=DSU AI Factory node agent
+After=docker.service nvidia-persistenced.service
+Requires=docker.service
+
+[Service]
+Environment=AIF_API=https://ai-factory.dsu.edu.in
+EnvironmentFile=-/etc/aif-agent.env
+WorkingDirectory=/opt/aif-agent
+ExecStart=/usr/bin/python3 -m app.orch.agent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

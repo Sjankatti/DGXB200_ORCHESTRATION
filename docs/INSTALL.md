@@ -96,3 +96,43 @@ gunzip -c aifactory_2026-12-23.sql.gz | docker compose exec -T db psql -U aif ai
 | Upload fails at ~1 MB | NGINX in front of NGINX: raise `client_max_body_size` on the outer proxy too |
 | Pre-trained image models fail to start | the worker needs internet once to download torchvision weights, or copy them into `~/.cache/torch` in the worker image |
 | `DataLoader worker ... shared memory` | keep `ipc: host` for the worker |
+
+## 7. GPU orchestration
+
+### Central services (Docker Compose)
+`docker compose up -d --build` now also starts the **orchestrator** container (scheduler, Kubernetes provisioner, idle shutdown, metering, notifications, monitoring). Set in `.env`:
+
+| Variable | Meaning |
+|---|---|
+| `AIF_AGENT_BOOTSTRAP_TOKEN` | shared secret DGX agents use to register (each then gets its own token) |
+| `AIF_SIMULATE` | `true` adds two labelled simulated DGX machines for demos; leave `false` in production |
+| `AIF_COOKIE_SECURE` | `true` once served over HTTPS |
+| `AIF_SMTP_*` | e-mail notifications (optional) |
+
+### Node agent on each DGX (Docker backend)
+```bash
+git clone <repo> && cd ai-factory/deploy/agent
+sudo AIF_API=https://ai-factory.dsu.edu.in AIF_AGENT_BOOTSTRAP=<token> ./install-agent.sh
+```
+The script checks the driver and the NVIDIA Container Toolkit, creates `/raid/aif` for user storage and starts the agent. The node's internal address must be reachable from the NGINX host (JupyterLab ports are published only there). Pull the NGC images once on each node (`docker login nvcr.io` then `docker pull nvcr.io/nvidia/pytorch:26.11-py3`) so the first session starts quickly.
+
+### Kubernetes backend
+```bash
+helm install gpu-operator nvidia/gpu-operator -n gpu-operator --create-namespace -f deploy/k8s/gpu-operator-values.yaml
+kubectl apply -f deploy/k8s/namespace.yaml
+kubectl -n aif-system create secret generic aif-secrets --from-env-file=.env
+# build and push backend/Dockerfile.api and backend/Dockerfile.agent, set the names in deploy/k8s/kustomization.yaml
+kubectl apply -k deploy/k8s
+```
+User pods go to `aif-u<user id>` namespaces with a NetworkPolicy, a PVC and only `nvidia.com/gpu` or `nvidia.com/mig-<profile>` resources. Set `AIF_PROMETHEUS_URL` on the orchestrator so idle detection reads GPU use from the DCGM exporter.
+
+### Session origin
+For production, give sessions their own host name (`sessions.ai-factory.dsu.edu.in`, same NGINX, same certificate), so notebook pages never share an origin with the main application.
+
+### Monitoring
+`docker compose --profile monitoring up -d`; on each DGX run the DCGM exporter (`docker run -d --gpus all --cap-add SYS_ADMIN -p 9400:9400 nvcr.io/nvidia/k8s/dcgm-exporter:<tag>`) and list the nodes in `deploy/monitoring/dcgm-targets.yml`.
+
+### Check
+1. GPU infrastructure lists every DGX and GPU with the real driver version, and every MIG instance.
+2. Request a MIG slice as a test student; the session reaches *running* and **Open JupyterLab** opens a notebook; `nvidia-smi -L` inside shows a single MIG device.
+3. Stop it; the slice shows free again and **Usage & billing** has the record.

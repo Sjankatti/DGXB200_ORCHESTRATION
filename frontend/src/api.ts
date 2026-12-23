@@ -68,7 +68,21 @@ export const TASKS: Record<string, string> = {
 export const ROLES: Record<string, string> = {
   super_admin: "Super Administrator", factory_admin: "AI Factory Administrator", faculty: "Faculty",
   research_scholar: "Research Scholar", student: "Student", developer: "Developer",
+  industry_partner: "Industry Partner", guest: "Guest User",
 };
+export const ALLOC: Record<string, string> = {
+  mig: "Shared GPU (MIG slice)", exclusive: "Exclusive GPU", multi: "Multiple exclusive GPUs",
+  distributed: "Multi-GPU distributed training", cpu: "CPU only",
+};
+export const isFaculty = (u?: User | null) => !!u && u.role === "faculty";
+export const gb = (mb?: number | null) => mb == null ? "–" : `${Math.round(mb / 1024)} GB`;
+export async function download(path: string, name: string) {
+  const r = await fetch(path, { headers: { Authorization: `Bearer ${token.get()}` } });
+  if (!r.ok) throw new Error(`Download failed (${r.status})`);
+  const u = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a"); a.href = u; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
 export const isAdmin = (u?: User | null) => !!u && ["super_admin", "factory_admin"].includes(u.role);
 export const fmtBytes = (b: number) => b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
 export const fmtDate = (s?: string | null) => s ? new Date(s).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "–";

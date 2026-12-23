@@ -11,7 +11,7 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal, engine
 from .models import Base, Role, User
-from .routers import auth, dashboard, datasets, projects, training, users
+from .routers import auth, dashboard, datasets, orch, projects, training, users
 from .security import DEFAULT_QUOTAS, hash_password
 
 @asynccontextmanager
@@ -21,10 +21,10 @@ async def lifespan(_app):
 
 
 app = FastAPI(lifespan=lifespan, title="AI Factory", version="1.0.0-phase1", docs_url="/api/docs", openapi_url="/api/openapi.json",
-              description="Training, ONNX, TensorRT, Triton and LLM platform for NVIDIA GPUs. Phase 1: users, datasets, training.")
+              description="Training platform and GPU orchestration for NVIDIA DGX: users, datasets, training, GPU sessions, MIG, metering.")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-for r in (auth, users, projects, datasets, training, dashboard):
+for r in (auth, users, projects, datasets, training, dashboard, orch):
     app.include_router(r.router)
 
 
@@ -43,6 +43,12 @@ def startup():
                         password_hash=hash_password(settings.admin_password), role=Role.super_admin,
                         gpu_quota_hours=gq, max_concurrent_jobs=cj, storage_quota_mb=sq))
             db.commit()
+        from .orch.seed import seed
+        seed(db)
+        if settings.simulate:
+            from .orch.sim import ensure_fleet, tick
+            ensure_fleet(db, settings.sim_machines)
+            tick(db)
 
 
 @app.get("/api/health")

@@ -65,3 +65,31 @@ If the worker restarts, jobs that were running are marked failed with "Interrupt
 - Review `custom_models/` changes like any code deployment.
 - Keep the NGC image and the OS patched; rebuild with `docker compose build --pull`.
 - Review the audit log for repeated `user.login_failed`.
+
+## 8. GPU orchestration
+
+### Add DGX machines
+Each DGX runs the node agent (`deploy/agent/install-agent.sh`, or the DaemonSet on Kubernetes) with `AIF_AGENT_BOOTSTRAP` equal to the server's `AIF_AGENT_BOOTSTRAP_TOKEN`. The machine, its GPUs, MIG profiles and instances appear on **GPU infrastructure** within a minute. Nothing about the fleet is configured by hand.
+
+### Daily operations (GPU infrastructure page)
+- **Live overview** (WebSocket): machines online, GPUs, free GPUs, MIG slices allocated, exclusive allocations, offline GPUs, active users and waiting requests.
+- **Drain / Resume** a machine before maintenance: running sessions continue, new ones go elsewhere. A machine whose agent stops reporting for 60 s is marked offline automatically and receives no work.
+- **Allocation map**: every GPU, its slices and who holds them. **Enable MIG / Change MIG layout** on a GPU with no allocation; the agent applies it and the new slices appear on the next report.
+- **Active sessions**: stop (terminate) any session, or exempt it from idle shutdown.
+- **Background services**: health of the scheduler, provisioner, idle engine, metering, notifications and monitoring.
+
+### Policies (GPU policies page)
+- **Quotas** per user: total and monthly GPU-hours, active sessions, GPUs and hours per session, allowed allocation kinds. Faculty can set quotas for students in their own projects, up to their own limits.
+- **Idle shutdown**: timeout (30 min), GPU threshold (5 %), grace (5 min), activity windows, checkpoint grace, on/off.
+- **Scheduling**: queue order, placement, multi-node, maximum wait.
+- **Environment registry**: change an image tag, disable an environment, register an approved custom image. Build the three custom images with `deploy/images/build.sh`.
+- **Billing rates and MIG weights**: credits per hour by allocation kind, GPU model, MIG profile and role; the share of a GPU each MIG profile counts as.
+
+### Reports
+**Usage & billing → All usage**: month, grouping (user, project, department, GPU model, environment, allocation, role, machine, month), daily GPU-hours, idle versus active hours, CSV and Excel export.
+
+### Roles
+The Super Administrator can edit each role's permissions and scheduling priority (`POST /api/admin/roles/{name}`). Permissions: `gpu.request`, `sessions.own`, `sessions.all`, `usage.own`, `usage.project`, `usage.all`, `quotas.allocate`, `quotas.manage`, `infra.manage`, `environments.manage`, `policies.manage`, plus the training-platform ones.
+
+### Monitoring stack
+`docker compose --profile monitoring up -d` starts Prometheus (scraping `/metrics` and the DCGM exporters listed in `dcgm-targets.yml`) and Grafana with the *AI Factory GPU fleet* dashboard (localhost:3000).

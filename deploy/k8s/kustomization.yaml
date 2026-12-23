@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [namespace.yaml, postgres.yaml, api.yaml, orchestrator.yaml, proxy.yaml, agent-daemonset.yaml]
+# servicemonitor.yaml needs the Prometheus Operator; secrets come from secrets.example.yaml or kubectl create secret.
+images:
+  - { name: REGISTRY/aif-api, newName: registry.dsu.edu.in/aif/api, newTag: "1.1.0" }
+  - { name: REGISTRY/aif-agent, newName: registry.dsu.edu.in/aif/agent, newTag: "1.1.0" }

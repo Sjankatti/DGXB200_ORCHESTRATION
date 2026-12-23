@@ -1,6 +1,8 @@
 # AI Factory
 
-An end-to-end platform for **training, optimising, fine-tuning and serving AI models** on NVIDIA GPUs, built for the DGX B200 systems at Dayananda Sagar University (AI First University).
+An end-to-end platform for **training, optimising, fine-tuning and serving AI models** on NVIDIA GPUs, and the **GPU cloud** for the DGX B200 systems at Dayananda Sagar University (AI First University).
+
+**New: GPU orchestration.** Users request a GPU or MIG slice in the browser; AI Factory picks a DGX, starts an isolated NGC environment with JupyterLab, meters the GPU-hours, and stops idle sessions after 30 minutes. See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md), the [student guide](docs/STUDENT_GUIDE.md) and INSTALL §7. Try it without hardware: `AIF_SIMULATE=true` adds two clearly labelled simulated DGX machines.
 
 Users sign in, upload datasets, train models on a GPU they choose, compare results and download models. Later phases add ONNX export, TensorRT optimisation, Triton deployment, local LLM hosting and LLM fine-tuning, all through one web interface.
 
@@ -59,7 +61,9 @@ python -m app.worker                           # terminal 2 (training worker)
 cd ../frontend && npm install && npm run dev   # http://localhost:5173, proxies /api to :8000
 ```
 
-Tests: `cd backend && pytest -q` (24 tests: auth and RBAC, datasets and ZIP safety, scheduler, and tabular, image and text trainers).
+Tests: `cd backend && pytest -q` (43 tests: auth and RBAC, datasets and ZIP safety, training, and GPU orchestration including the 10 acceptance tests).
+
+Run the orchestration services next to the API in development: `AIF_SIMULATE=true python -m app.orch.services all`.
 
 ## Try it in five minutes
 

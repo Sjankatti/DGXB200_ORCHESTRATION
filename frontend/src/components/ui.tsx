@@ -22,7 +22,12 @@ export function Stat({ label, value, hint, accent }: { label: string; value: Rea
 const STATUS: Record<string, string> = {
   queued: "bg-gray-100 text-gray-700", running: "bg-blue-100 text-blue-800", succeeded: "bg-green-100 text-green-800",
   failed: "bg-red-100 text-red-800", cancelled: "bg-yellow-100 text-yellow-800",
+  pending: "bg-gray-100 text-gray-700", allocated: "bg-indigo-100 text-indigo-800", provisioning: "bg-indigo-100 text-indigo-800",
+  stopping: "bg-yellow-100 text-yellow-800", stopped: "bg-gray-100 text-gray-600", rejected: "bg-red-100 text-red-800",
+  online: "bg-green-100 text-green-800", offline: "bg-red-100 text-red-800", draining: "bg-yellow-100 text-yellow-800",
+  available: "bg-green-100 text-green-800", reconfiguring: "bg-yellow-100 text-yellow-800",
 };
+export const SimBadge = () => <span className="pill bg-amber-100 text-amber-800 border border-amber-300">Simulated</span>;
 export const StatusPill = ({ s }: { s: string }) => <span className={`pill ${STATUS[s] || "bg-gray-100"}`}>{s}</span>;
 
 export function ErrorBox({ error }: { error?: string | null }) {

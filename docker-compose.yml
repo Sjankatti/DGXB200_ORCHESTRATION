@@ -1,4 +1,5 @@
-# AI Factory, Phase 1.  docker compose up -d --build   then open http://<host>:8080
+# AI Factory: training platform + GPU orchestration.  docker compose up -d --build   then open http://<host>:8080
+# Node agents run on each DGX (deploy/agent). Monitoring stack: docker compose --profile monitoring up -d
 # The worker needs the NVIDIA Container Toolkit. On a machine without GPUs use:
 #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build
 name: ai-factory
@@ -12,6 +13,12 @@ x-common-env: &common-env
   AIF_ALLOW_SELF_REGISTRATION: ${AIF_ALLOW_SELF_REGISTRATION:-true}
   AIF_MLFLOW_TRACKING_URI: ${AIF_MLFLOW_TRACKING_URI:-}
   AIF_CORS_ORIGINS: ${AIF_CORS_ORIGINS:-http://localhost:8080}
+  AIF_AGENT_BOOTSTRAP_TOKEN: ${AIF_AGENT_BOOTSTRAP_TOKEN:-}
+  AIF_SIMULATE: ${AIF_SIMULATE:-false}          # true = labelled simulated DGX fleet (no hardware)
+  AIF_COOKIE_SECURE: ${AIF_COOKIE_SECURE:-false}
+  AIF_NGC_TAG: ${NGC_TAG:-26.11}
+  AIF_SMTP_HOST: ${AIF_SMTP_HOST:-}
+  AIF_SMTP_FROM: ${AIF_SMTP_FROM:-}
 
 services:
   db:
@@ -62,6 +69,19 @@ services:
               count: all                      # limit with NVIDIA_VISIBLE_DEVICES below
               capabilities: [gpu]
 
+  orchestrator:   # scheduler, provisioner (Kubernetes), idle shutdown, metering, notifications, monitoring
+    build: { context: ., dockerfile: backend/Dockerfile.api }
+    restart: unless-stopped
+    command: ["python", "-m", "app.orch.services", "all"]
+    environment:
+      <<: *common-env
+      AIF_HEALTH_PORT: "8090"
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8090/')"]
+      interval: 30s
+      retries: 5
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -77,4 +97,21 @@ services:
     volumes: [mlflow:/mlflow]
     ports: ["127.0.0.1:5000:5000"]
 
-volumes: { pgdata: {}, storage: {}, mlflow: {} }
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    volumes: [./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro, prometheus:/prometheus]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    environment: { GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-change-me}" }
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes: { pgdata: {}, storage: {}, mlflow: {}, prometheus: {} }

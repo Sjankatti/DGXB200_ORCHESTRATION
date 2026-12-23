@@ -1,0 +1,14 @@
+# helm install gpu-operator nvidia/gpu-operator -n gpu-operator --create-namespace -f gpu-operator-values.yaml
+# DGX OS already ships the driver and container toolkit, so the operator does not install them.
+driver: { enabled: false }
+toolkit: { enabled: false }
+mig:
+  strategy: mixed            # each MIG profile becomes its own resource, e.g. nvidia.com/mig-1g.23gb
+migManager:
+  enabled: true              # layouts via the node label nvidia.com/mig.config=<name>, applied only on idle GPUs
+  config: { name: default-mig-parted-config }
+dcgmExporter:
+  enabled: true
+  serviceMonitor: { enabled: true }
+devicePlugin: { enabled: true }
+nodeStatusExporter: { enabled: true }

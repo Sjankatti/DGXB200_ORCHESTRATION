@@ -1,0 +1,10 @@
+global: { scrape_interval: 15s }
+scrape_configs:
+  - job_name: aif-api            # allocations, sessions, users (set AIF_METRICS_TOKEN and add bearer_token if used)
+    metrics_path: /metrics
+    static_configs: [{ targets: ["api:8000"] }]
+  - job_name: dcgm               # NVIDIA DCGM exporter on every DGX (port 9400)
+    file_sd_configs: [{ files: ["/etc/prometheus/dcgm-targets.yml"], refresh_interval: 1m }]
+    # dcgm-targets.yml:  - targets: ["dgx-01:9400", "dgx-02:9400"]
+# On each DGX (Docker): docker run -d --gpus all --cap-add SYS_ADMIN -p 9400:9400 nvcr.io/nvidia/k8s/dcgm-exporter:<tag>
+# On Kubernetes the GPU Operator runs the DCGM exporter; use the ServiceMonitor in deploy/k8s instead.

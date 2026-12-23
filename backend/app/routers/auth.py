@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,10 +13,17 @@ from ..schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from ..security import DEFAULT_QUOTAS, hash_password, make_token, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+COOKIE = "aif_token"
+
+
+def set_session_cookie(response: Response, token: str):
+    """HttpOnly cookie used only by the /session/ proxy (JupyterLab links); the API itself takes the Bearer token."""
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=settings.cookie_secure, path="/",
+                        max_age=settings.jwt_minutes * 60)
 
 
 @router.post("/register", response_model=TokenOut, status_code=201)
-def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     if not settings.allow_self_registration:
         raise HTTPException(403, "Self-registration is closed. Ask an administrator for an account.")
     if db.scalar(select(func.count()).select_from(User).where(func.lower(User.email) == body.email.lower())):
@@ -28,11 +35,13 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     db.add(u)
     db.commit()
     audit(db, request, u.id, "user.register", "user", u.id)
-    return TokenOut(access_token=make_token(u.id, u.role.value), user=UserOut.model_validate(u))
+    tok = make_token(u.id, u.role.value)
+    set_session_cookie(response, tok)
+    return TokenOut(access_token=tok, user=UserOut.model_validate(u))
 
 
 @router.post("/login", response_model=TokenOut)
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     u = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     if not u or not verify_password(body.password, u.password_hash):
         audit(db, request, u.id if u else None, "user.login_failed", "user", u.id if u else "", email=body.email.lower())
@@ -42,12 +51,15 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     u.last_login_at = datetime.now(timezone.utc)
     db.commit()
     audit(db, request, u.id, "user.login", "user", u.id)
-    return TokenOut(access_token=make_token(u.id, u.role.value), user=UserOut.model_validate(u))
+    tok = make_token(u.id, u.role.value)
+    set_session_cookie(response, tok)
+    return TokenOut(access_token=tok, user=UserOut.model_validate(u))
 
 
 @router.post("/logout")
-def logout(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def logout(request: Request, response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
     audit(db, request, user.id, "user.logout", "user", user.id)
+    response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
 

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import "./index.css";
-import { api, isAdmin, ROLES, token, User } from "./api";
+import { api, isAdmin, isFaculty, ROLES, token, User } from "./api";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Datasets from "./pages/Datasets";
@@ -15,22 +15,28 @@ import Gpu from "./pages/Gpu";
 import Users from "./pages/Users";
 import Account from "./pages/Account";
 import Later from "./pages/Later";
+import GpuRequest from "./pages/GpuRequest";
+import Sessions from "./pages/Sessions";
+import Infra from "./pages/Infra";
+import Usage from "./pages/Usage";
+import Policies from "./pages/Policies";
 
 type Ctx = { user: User | null; setUser: (u: User | null) => void; logout: () => void };
 export const AuthCtx = createContext<Ctx>({ user: null, setUser: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthCtx);
 
 const NAV: [string, string, number?][] = [
-  ["/", "Dashboard"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/onnx", "ONNX Conversion", 2],
+  ["/", "Dashboard"], ["/gpu/request", "Request GPU"], ["/sessions", "My GPU sessions"], ["/usage", "Usage & billing"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/onnx", "ONNX Conversion", 2],
   ["/tensorrt", "TensorRT Optimization", 2], ["/triton", "Triton Inference", 3], ["/llm", "LLM Hosting", 4],
-  ["/finetune", "LLM Fine-Tuning", 5], ["/models", "Model Registry"], ["/gpu", "GPU Monitoring"], ["/api-playground", "API Playground"],
+  ["/finetune", "LLM Fine-Tuning", 5], ["/models", "Model Registry"], ["/gpu", "Training GPU monitor"], ["/api-playground", "API Playground"],
   ["/projects", "Projects"], ["/account", "My account & API keys"],
 ];
 
 function Shell() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
-  const links = [...NAV, ...(isAdmin(user) ? [["/users", "User Management"], ["/admin", "Administration"]] as [string, string][] : [])];
+  const links = [...NAV, ...(isAdmin(user) ? [["/infra", "GPU infrastructure"], ["/policies", "GPU policies"], ["/users", "User Management"], ["/admin", "Administration"]] as [string, string][]
+    : isFaculty(user) ? [["/policies", "Student GPU quotas"]] as [string, string][] : [])];
   return (
     <div className="min-h-screen md:flex">
       <aside className={`bg-panel text-gray-200 md:w-64 md:min-h-screen md:block ${open ? "block" : "hidden"} md:sticky md:top-0`}>
@@ -40,7 +46,7 @@ function Shell() {
         </div>
         <nav className="py-3">
           {links.map(([to, label, phase]) => (
-            <NavLink key={to} to={to} end={to === "/"} onClick={() => setOpen(false)}
+            <NavLink key={to} to={to} end={to === "/" || to === "/gpu"} onClick={() => setOpen(false)}
               className={({ isActive }) => `flex items-center justify-between px-5 py-2 text-sm ${isActive ? "bg-white/10 text-white border-l-2 border-brand" : "hover:bg-white/5 border-l-2 border-transparent"}`}>
               <span>{label}</span>{phase && <span className="text-[10px] text-gray-500">Phase {phase}</span>}
             </NavLink>
@@ -63,6 +69,11 @@ function Shell() {
             <Route path="/training/:id" element={<JobDetail />} />
             <Route path="/models" element={<Models />} />
             <Route path="/gpu" element={<Gpu />} />
+            <Route path="/gpu/request" element={<GpuRequest />} />
+            <Route path="/sessions" element={<Sessions />} />
+            <Route path="/usage" element={<Usage />} />
+            <Route path="/infra" element={isAdmin(user) ? <Infra /> : <Navigate to="/" />} />
+            <Route path="/policies" element={isAdmin(user) || isFaculty(user) ? <Policies /> : <Navigate to="/" />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/account" element={<Account />} />
             <Route path="/users" element={isAdmin(user) ? <Users /> : <Navigate to="/" />} />

@@ -1,0 +1,28 @@
+# Run on EVERY DGX machine (Docker backend):
+#   AIF_API=https://ai-factory.dsu.edu.in AIF_AGENT_BOOTSTRAP=<token> docker compose -f docker-compose.agent.yml up -d --build
+# The agent is the only component that talks to the host's Docker daemon and changes MIG layouts, so it is
+# privileged on purpose. User containers it starts are never privileged and never see the Docker socket.
+name: aif-agent
+services:
+  agent:
+    build: { context: ../.., dockerfile: backend/Dockerfile.agent }
+    restart: unless-stopped
+    privileged: true                 # nvidia-smi MIG configuration
+    pid: host                        # map GPU compute processes to containers
+    network_mode: host               # report the node address the proxy reaches
+    environment:
+      AIF_API: ${AIF_API:?set AIF_API}
+      AIF_AGENT_BOOTSTRAP: ${AIF_AGENT_BOOTSTRAP:?set AIF_AGENT_BOOTSTRAP}
+      AIF_AGENT_BIND_IP: ${AIF_AGENT_BIND_IP:-}
+      AIF_NODE_MODEL: ${AIF_NODE_MODEL:-NVIDIA DGX B200}
+      AIF_NODE_STORAGE: /data/aif
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/aif-agent:/var/lib/aif-agent
+      - ${AIF_NODE_STORAGE:-/raid/aif}:/data/aif
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu, utility] }]

@@ -1,0 +1,52 @@
+# Scheduler, Kubernetes provisioner, idle shutdown, metering, notifications and monitoring.
+# One replica only (the services assume a single scheduler).
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: aif-orchestrator, namespace: aif-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: aif-orchestrator }
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create]
+  - apiGroups: [""]
+    resources: [pods, services, secrets, persistentvolumeclaims]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: aif-orchestrator }
+subjects: [{ kind: ServiceAccount, name: aif-orchestrator, namespace: aif-system }]
+roleRef: { kind: ClusterRole, name: aif-orchestrator, apiGroup: rbac.authorization.k8s.io }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: aif-orchestrator, namespace: aif-system }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: aif-orchestrator } }
+  template:
+    metadata: { labels: { app: aif-orchestrator } }
+    spec:
+      serviceAccountName: aif-orchestrator
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: orchestrator
+          image: REGISTRY/aif-api:latest
+          command: ["python", "-m", "app.orch.services", "all"]
+          envFrom: [{ secretRef: { name: aif-secrets } }]
+          env:
+            - { name: AIF_STORAGE_DIR, value: /data }
+            - { name: AIF_HEALTH_PORT, value: "8090" }
+            - { name: AIF_CLUSTER_CIDRS, value: "10.0.0.0/8,172.16.0.0/12" }   # pod/service CIDRs sessions may not reach
+            - { name: AIF_USER_STORAGE, value: 200Gi }
+          livenessProbe: { httpGet: { path: /, port: 8090 }, periodSeconds: 60, failureThreshold: 5 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: storage, mountPath: /data }]
+      volumes: [{ name: storage, persistentVolumeClaim: { claimName: aif-storage } }]

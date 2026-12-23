@@ -1,0 +1,31 @@
+# Single-instance PostgreSQL for small installs. Use the university's managed PostgreSQL or an operator
+# (CloudNativePG) for high availability, and point AIF_DATABASE_URL at it.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: aif-postgres, namespace: aif-system }
+spec:
+  serviceName: aif-postgres
+  replicas: 1
+  selector: { matchLabels: { app: aif-postgres } }
+  template:
+    metadata: { labels: { app: aif-postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - { name: POSTGRES_DB, value: aifactory }
+            - { name: POSTGRES_USER, value: aif }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: aif-secrets, key: POSTGRES_PASSWORD } } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+          readinessProbe: { exec: { command: ["pg_isready", "-U", "aif", "-d", "aifactory"] }, periodSeconds: 5 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 50Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: aif-postgres, namespace: aif-system }
+spec: { selector: { app: aif-postgres }, ports: [{ port: 5432 }] }
