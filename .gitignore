@@ -7,3 +7,4 @@ backend/static/
 backend/storage/
 backend/*.db
 .pytest_cache/
+backend/static_lite/

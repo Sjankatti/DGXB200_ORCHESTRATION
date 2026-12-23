@@ -1,5 +1,6 @@
 """GPU orchestration API: availability, requests, sessions, environments, usage, monitoring, admin, agents."""
 import asyncio
+from pathlib import Path
 import csv
 import hashlib
 import io
@@ -991,10 +992,17 @@ def simulated_session(code: str, path: str, request: Request, db: Session = Depe
     db.commit()
     env = db.get(Environment, s.environment_id)
     devs = session_out(db, s, u)["devices"]
-    rows = "".join(f"<li>{d['kind']}: GPU {d['gpu_index']} {d['gpu'] or ''} {d['mig_profile'] or ''}</li>" for d in devs) or "<li>CPU only</li>"
-    return HTMLResponse(f"""<!doctype html><meta charset=utf-8><title>{s.code} (simulation)</title>
+    rows = ", ".join(f"{d['kind']}: GPU {d['gpu_index']} {d['gpu'] or ''} {d['mig_profile'] or ''}".strip() for d in devs) or "CPU only"
+    lite = (Path(__file__).resolve().parents[2] / "static_lite").is_dir()
+    from html import escape
+    head = (f"<b>{escape(s.code)}: {escape(env.name)}</b> &middot; Simulation mode: on a real DGX this is JupyterLab in "
+            f"<code>{escape(env.image)}</code> on {escape(rows)}.")
+    if lite:
+        return HTMLResponse(f"""<!doctype html><meta charset=utf-8><title>{escape(s.code)} (simulation)</title>
+<style>html,body{{margin:0;height:100%;font-family:system-ui}}#bar{{background:#fdf3d8;border-bottom:1px solid #e9c46a;padding:8px 14px;font-size:14px;color:#14161a}}
+iframe{{border:0;width:100%;height:calc(100% - 38px);display:block}}</style>
+<div id=bar>{head} Here, Python runs in your browser (JupyterLite): no GPU, files stay in this browser.</div>
+<iframe src="/session-lite/lab/index.html?path=first_model_iris.ipynb" title="JupyterLab"></iframe>""")
+    return HTMLResponse(f"""<!doctype html><meta charset=utf-8><title>{escape(s.code)} (simulation)</title>
 <body style="font-family:system-ui;max-width:760px;margin:48px auto;padding:0 16px;color:#14161a">
-<p style="display:inline-block;background:#fdf3d8;border:1px solid #e9c46a;padding:6px 12px;border-radius:999px;font-weight:600">Simulation mode</p>
-<h1>{s.code}: {env.name}</h1>
-<p>On a real DGX this address opens JupyterLab inside <code>{env.image}</code> with only these devices attached:</p><ul>{rows}</ul>
-<p>Nothing is running and no GPU is in use. Requested path: <code>/{path}</code></p></body>""")
+<p>{head}</p><p>Nothing is running and no GPU is in use. Requested path: <code>/{escape(path)}</code></p></body>""")

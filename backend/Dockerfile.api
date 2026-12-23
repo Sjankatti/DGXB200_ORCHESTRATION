@@ -6,6 +6,14 @@ RUN npm ci || npm install
 COPY frontend/ ./
 RUN npm run build
 
+# Stage 1b: browser JupyterLab (JupyterLite) that simulated sessions open in demo mode
+FROM python:3.12-slim AS lite
+RUN pip install --no-cache-dir jupyterlite-core==0.9.0 jupyterlite-pyodide-kernel==0.9.0 jupyter-server
+WORKDIR /lite
+COPY deploy/jupyterlite/contents/ ./contents/
+COPY samples/datasets/*.csv ./contents/
+RUN jupyter lite build --contents contents --output-dir /lite/dist
+
 # Stage 2: API (no GPU needed). Serves the SPA from /app/static.
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -14,6 +22,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./
 COPY --from=web /web/dist ./static
+COPY --from=lite /lite/dist ./static_lite
 RUN useradd -m -u 10001 aif && mkdir -p /data && chown -R aif /data /app
 USER aif
 EXPOSE 8000

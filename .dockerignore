@@ -6,3 +6,4 @@ backend/static
 backend/storage
 backend/*.db
 .env
+backend/static_lite

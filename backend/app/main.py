@@ -56,6 +56,12 @@ def health():
     return {"ok": True, "version": app.version}
 
 
+# Simulation mode: a browser-only JupyterLab (JupyterLite, Python runs in the visitor's browser) that
+# simulated sessions open, so demos have a working notebook without GPUs. Built into the API image.
+LITE = Path(__file__).resolve().parent.parent / "static_lite"
+if LITE.is_dir():
+    app.mount("/session-lite", StaticFiles(directory=LITE, html=True), name="session-lite")
+
 STATIC = Path(__file__).resolve().parent.parent / "static"
 if STATIC.is_dir():
     app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
