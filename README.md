@@ -31,7 +31,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for Phases 2–6 and [docs/DELIVERABLES.m
 
 ## Public demo on Render
 
-`render.yaml` deploys a simulation-mode demo (two labelled simulated DGX B200 machines) as one free web service: open https://dashboard.render.com/blueprint/new?repo=https://github.com/Sjankatti/DGXB200_ORCHESTRATION, enter an admin password, Apply. The demo database lives in the container and resets on every deploy or restart; the free service sleeps when unused. Training jobs need the GPU worker and do not run in the demo.
+`render.yaml` deploys a simulation-mode demo (two labelled simulated DGX B200 machines) as one free web service: open https://dashboard.render.com/blueprint/new?repo=https://github.com/Sjankatti/DGXB200_ORCHESTRATION, enter an admin password, Apply. The demo database lives in the container and resets on every deploy or restart; the free service sleeps when unused. Model training runs on CPU with scikit-learn models (Random Forest, Logistic Regression, Gradient Boosting, SVM, TF-IDF text); PyTorch models need the GPU worker.
 
 ## Quick start with Docker (DGX or any NVIDIA server)
 

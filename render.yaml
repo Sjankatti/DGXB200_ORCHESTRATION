@@ -1,5 +1,5 @@
 # Render Blueprint: public DEMO of the DSU AI Factory GPU cloud in simulation mode.
-# One web service runs the website, the API and the orchestration services (scheduler,
+# One web service runs the website, the API, a CPU training worker and the orchestration services (scheduler,
 # idle shutdown, metering, notifications, monitoring) against two simulated DGX B200 machines.
 # The SQLite database lives in the container, so the demo resets on each deploy or restart.
 # Real DGX deployments use docker-compose.yml or deploy/k8s, not this file.
