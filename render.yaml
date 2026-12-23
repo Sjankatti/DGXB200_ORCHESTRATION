@@ -1,0 +1,37 @@
+# Render Blueprint: public DEMO of the DSU AI Factory GPU cloud in simulation mode.
+# One web service runs the website, the API and the orchestration services (scheduler,
+# idle shutdown, metering, notifications, monitoring) against two simulated DGX B200 machines.
+# The SQLite database lives in the container, so the demo resets on each deploy or restart.
+# Real DGX deployments use docker-compose.yml or deploy/k8s, not this file.
+services:
+  - type: web
+    name: dsu-ai-factory-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile.api
+    dockerContext: .
+    dockerCommand: sh /app/render_start.sh
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: AIF_SIMULATE
+        value: "true"
+      - key: AIF_DATABASE_URL
+        value: sqlite:////data/aif.db
+      - key: AIF_STORAGE_DIR
+        value: /data/storage
+      - key: AIF_COOKIE_SECURE
+        value: "true"
+      - key: AIF_ALLOW_SELF_REGISTRATION
+        value: "true"
+      - key: AIF_HEALTH_PORT
+        value: "8091"
+      - key: AIF_ADMIN_EMAIL
+        value: admin@dsu.edu.in
+      - key: AIF_JWT_SECRET
+        generateValue: true
+      - key: AIF_AGENT_BOOTSTRAP_TOKEN
+        generateValue: true
+      - key: AIF_ADMIN_PASSWORD
+        sync: false        # you type the admin password in the Render dashboard
