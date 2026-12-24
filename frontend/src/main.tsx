@@ -22,13 +22,14 @@ import Usage from "./pages/Usage";
 import Policies from "./pages/Policies";
 import Pipeline, { Deployments, PipelineIndex } from "./pages/Pipeline";
 import Llm from "./pages/Llm";
+import Demo from "./pages/Demo";
 
 type Ctx = { user: User | null; setUser: (u: User | null) => void; logout: () => void };
 export const AuthCtx = createContext<Ctx>({ user: null, setUser: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthCtx);
 
 const NAV: [string, string, number?][] = [
-  ["/", "Dashboard"], ["/gpu/request", "Request GPU"], ["/sessions", "My GPU sessions"], ["/usage", "Usage & billing"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/pipeline", "ONNX · TensorRT pipeline"],
+  ["/", "Dashboard"], ["/demo", "Pipeline demo"], ["/gpu/request", "Request GPU"], ["/sessions", "My GPU sessions"], ["/usage", "Usage & billing"], ["/datasets", "Dataset Management"], ["/training", "Model Training"], ["/pipeline", "ONNX · TensorRT pipeline"],
   ["/triton", "Triton Inference"], ["/llm", "LLM chat & hosting"],
   ["/finetune", "LLM Fine-Tuning", 5], ["/models", "Model Registry"], ["/gpu", "Training GPU monitor"], ["/api-playground", "API Playground"],
   ["/projects", "Projects"], ["/account", "My account & API keys"],
@@ -81,6 +82,7 @@ function Shell() {
             <Route path="/users" element={isAdmin(user) ? <Users /> : <Navigate to="/" />} />
             <Route path="/admin" element={isAdmin(user) ? <Users tab="audit" /> : <Navigate to="/" />} />
             <Route path="/api-playground" element={<Later kind="api" />} />
+            <Route path="/demo" element={<Demo />} />
             <Route path="/pipeline" element={<PipelineIndex />} />
             <Route path="/pipeline/:vid" element={<Pipeline />} />
             <Route path="/onnx" element={<Navigate to="/pipeline" />} />

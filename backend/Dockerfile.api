@@ -21,6 +21,8 @@ WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./
+COPY samples/datasets/*.csv ./samples/
+ENV AIF_SAMPLES_DIR=/app/samples
 COPY --from=web /web/dist ./static
 COPY --from=lite /lite/dist ./static_lite
 RUN useradd -m -u 10001 aif && mkdir -p /data && chown -R aif /data /app

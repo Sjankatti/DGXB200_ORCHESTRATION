@@ -63,7 +63,7 @@ export default function Pipeline() {
   const tritonReady = caps?.triton?.ready;
   const s = (x: any) => !x ? "todo" : x.status === "succeeded" ? "done" : x.status === "failed" ? "failed" : "running";
   const state = ["done", s(exp), sk ? "skip" : eng ? s(eng) : (trtReady ? "todo" : "gpu"),
-    dep ? "done" : tritonReady ? "todo" : "gpu", dep ? "todo" : tritonReady ? "todo" : "gpu"];
+    dep ? "done" : "todo", "todo"];
   const act = (f: () => Promise<any>) => { setErr(null); f().then(reload).catch(e => setErr(e.message)); };
 
   return (
@@ -107,10 +107,11 @@ export default function Pipeline() {
       <Card title="4 · Deploy to Triton Inference Server">
         <p className="muted text-sm mb-3">AI Factory writes the model repository entry (config.pbtxt and the model file) and asks Triton to load it. {sk ? "scikit-learn models run in Triton's ONNX Runtime backend on CPU." : "Neural networks run on the GPU: as ONNX (ONNX Runtime backend) or as a TensorRT engine (fastest)."}</p>
         {!tritonReady && <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2 mb-3">
-          <b>Needs an NVIDIA GPU server.</b> {caps?.triton?.reason || "Triton is not running here."} On the DGX, start it with <code>docker compose --profile triton up -d</code> and set <code>AIF_TRITON_URL</code>.</div>}
+          <b>Triton needs an NVIDIA GPU server.</b> {caps?.triton?.reason || "Triton is not running here."} On the DGX, start it with <code>docker compose --profile triton up -d</code> and set <code>AIF_TRITON_URL</code>. Here you can still serve the same ONNX file with ONNX Runtime inside AI Factory (CPU) and run real predictions.</div>}
         <div className="flex flex-wrap gap-2 mb-3">
           <button className="btn-primary" disabled={!goodExp || !tritonReady} onClick={() => act(() => post("/api/deployments", { onnx_export_id: goodExp.id }))}>Deploy ONNX model</button>
           {!sk && <button className="btn-primary" disabled={!goodEng || !tritonReady} onClick={() => act(() => post("/api/deployments", { engine_id: goodEng.id }))}>Deploy TensorRT engine</button>}
+          {!tritonReady && <button className="btn" disabled={!goodExp} onClick={() => act(() => post("/api/deployments", { onnx_export_id: goodExp.id, target: "local" }))}>Serve here with ONNX Runtime (CPU)</button>}
         </div>
         {p.deployments.length ? <table className="table text-sm"><thead><tr><th>Triton model</th><th>Backend</th><th>Status</th><th>Endpoint</th><th></th></tr></thead><tbody>
           {p.deployments.map((d: any) => <tr key={d.id}><td className="font-mono text-xs">{d.triton_name}</td><td>{d.backend}</td><td><StatusPill s={d.status} /> <span className="muted text-xs">{d.message}</span></td>
@@ -175,7 +176,7 @@ function InferCard({ p, dep }: any) {
   return (
     <Card title="5 · Send inference requests">
       {!dep ? <div className="text-sm muted">Deploy the model to Triton first. Requests then go through AI Factory (sign-in, logging) to Triton's /v2/models/&lt;name&gt;/infer endpoint.</div> : <div className="space-y-3">
-        <div className="text-sm">Model <code>{dep.triton_name}</code> on Triton ({dep.backend}).</div>
+        <div className="text-sm">Model <code>{dep.triton_name}</code> {dep.backend === "onnxruntime_local" ? "served by ONNX Runtime inside AI Factory (CPU)" : `on Triton (${dep.backend})`}.</div>
         {io.kind === "image" ? <input type="file" accept="image/*" onChange={e => setFile(e.target.files?.[0] || null)} />
           : <textarea className="input font-mono text-xs h-40" value={txt} onChange={e => setTxt(e.target.value)} aria-label={io.kind === "text" ? "Texts, one per line" : "Rows as JSON"} />}
         <button className="btn-primary" disabled={io.kind === "image" && !file} onClick={run}>Predict</button>

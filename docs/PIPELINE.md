@@ -19,6 +19,15 @@ exported yet.
 Without a GPU (the public demo), steps 1, 2 and 5's preprocessing work; steps 3 and 4 say plainly that they
 need an NVIDIA GPU. Nothing is simulated.
 
+## Pipeline demo page
+
+**Pipeline demo** (second item in the menu) runs everything with one click on a sample dataset (Iris
+flowers, Student results, Course feedback sentiment): upload, training, ONNX export and validation,
+TensorRT (on a GPU server), deployment, and real predictions, then lets you type your own inputs and
+measure speed. Where Triton is not available (the public demo) the same ONNX file is served by ONNX
+Runtime inside AI Factory on CPU, labelled as such (`"target": "local"` on `POST /api/deployments`;
+switch off with `AIF_LOCAL_SERVING=false`).
+
 ## On the DGX
 
 ```bash

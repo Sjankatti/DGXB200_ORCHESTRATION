@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     agent_bootstrap_token: str = ""                           # shared secret DGX agents use to register
     metrics_token: str = ""                                   # optional bearer token for /metrics
     sim_upstream: str = "api:8000"                            # where nginx reaches the API for simulated sessions
+    samples_dir: str = str(Path(__file__).resolve().parents[2] / "samples" / "datasets")  # sample datasets for the demo
+    local_serving: bool = True                                # allow serving ONNX models with ONNX Runtime inside AI Factory
     triton_url: str = ""                                      # Triton HTTP endpoint, e.g. http://triton:8000 (GPU servers)
     triton_repo: str = ""                                     # model repository shared with Triton (default <storage>/triton_models)
     llm_url: str = ""                                         # OpenAI-compatible LLM server on the DGX, e.g. http://llm:8000/v1

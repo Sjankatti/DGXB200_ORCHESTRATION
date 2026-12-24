@@ -165,3 +165,33 @@ def test_capabilities_and_llm_status(client):
     s = client.get("/api/llm/status", headers=h).json()
     assert s["server"]["configured"] is False and len(s["browser_models"]) >= 2
     assert client.post("/api/llm/chat", headers=h, json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 409
+
+
+def test_demo_runs_whole_pipeline_with_real_local_inference(client):
+    from app.worker import run_job, run_pipeline
+    h = auth(client, "demo1@test.local")
+    samples = {s["key"]: s for s in client.get("/api/demo/samples", headers=h).json()}
+    assert {"iris", "students", "feedback"} <= set(samples)
+    for key, expect in (("iris", ["setosa", "versicolor", "virginica"]), ("students", None), ("feedback", None)):
+        r = client.post("/api/demo/start", headers=h, json={"sample": key}).json()
+        run_job(r["job_id"])
+        job = client.get(f"/api/training/{r['job_id']}", headers=h).json()
+        assert job["status"] == "succeeded", job["message"]
+        mv = next(v["id"] for m in client.get(f"/api/models?project_id={r['project_id']}", headers=h).json()
+                  for v in m["versions"] if m["name"] == job["name"])
+        e = client.post(f"/api/models/versions/{mv}/onnx", headers=h, json={}).json()
+        run_pipeline("onnx", e["id"])
+        d = client.post("/api/deployments", headers=h, json={"onnx_export_id": e["id"], "target": "local"})
+        assert d.status_code == 201, d.text
+        d = d.json()
+        assert d["backend"] == "onnxruntime_local" and d["status"] == "ready"
+        res = client.post(f"/api/deployments/{d['id']}/infer", headers=h, json=samples[key]["examples"]).json()
+        labels = [p["label"] for p in res["predictions"]]
+        if expect:
+            assert labels == expect
+        assert all(0 <= p["score"] <= 1 for p in res["predictions"])
+        b = client.post(f"/api/deployments/{d['id']}/benchmark", headers=h, json={"requests": 10, "batch": 4}).json()
+        assert b["p95_ms"] >= b["p50_ms"] > 0 and b["items_per_s"] > 0
+    # the second run reuses the same demo project
+    assert len([p for p in client.get("/api/projects", headers=h).json() if p["name"] == "Pipeline demo"]) == 1
+    assert client.post("/api/demo/start", headers=h, json={"sample": "nope"}).status_code == 404

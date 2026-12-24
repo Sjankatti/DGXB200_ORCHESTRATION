@@ -119,6 +119,7 @@ class DeployIn(BaseModel):
     onnx_export_id: int | None = None
     engine_id: int | None = None
     instances: int = Field(1, ge=1, le=8)
+    target: str = Field("triton", pattern="^(triton|local)$")  # local = ONNX Runtime inside AI Factory (CPU)
 
 
 @router.post("/deployments", status_code=201)
@@ -136,6 +137,8 @@ def deploy(body: DeployIn, request: Request, user: User = Depends(require("train
             raise HTTPException(400, "That ONNX export is not valid.")
         backend, artifact = "onnxruntime", e.path
     v, m = _version(db, user, e.model_version_id, write=True)
+    if body.target == "local":
+        return _deploy_local(db, request, user, v, m, e, body)
     if backend == "onnxruntime":
         gpu = v.framework_format == "pytorch"  # scikit-learn graphs run on CPU in Triton's ONNX Runtime backend
     st = triton.server_status()
@@ -163,6 +166,34 @@ def deploy(body: DeployIn, request: Request, user: User = Depends(require("train
     return _dep_out(d)
 
 
+def _deploy_local(db, request, user, v, m, e, body):
+    from ..config import settings
+    if body.engine_id:
+        raise HTTPException(400, "TensorRT engines are served by Triton on the GPU; serve the ONNX model here instead.")
+    if not settings.local_serving:
+        raise HTTPException(403, "Serving inside AI Factory is switched off on this server; deploy to Triton.")
+    name = triton.model_name(m.name, v.version, "onnxruntime") + "_local"
+    d = db.scalar(select(Deployment).where(Deployment.triton_name == name))
+    if not d:
+        d = Deployment(model_version_id=v.id, triton_name=name, backend="onnxruntime_local", created_by=user.id)
+        db.add(d)
+    d.onnx_export_id, d.engine_id = e.id, None
+    d.config = {"instances": 1, "kind": "CPU (AI Factory)", "graph": e.graph, "io": v.io_spec, "framework": v.framework_format,
+                "path": e.path}
+    try:
+        from ..pipeline import local_serving
+        local_serving.evict(e.path)
+        local_serving.infer(e.path, common.sample_inputs(v, None, v.io_spec or {}, v.framework_format, n=2))  # warm up
+        d.status, d.message = "ready", "Serving with ONNX Runtime on CPU inside AI Factory (no Triton on this server)."
+    except Exception as err:
+        d.status, d.message = "failed", f"Could not load the ONNX model: {err}"[:2000]
+    db.commit()
+    audit(db, request, user.id, "model.serve_local", "deployment", d.id, status=d.status)
+    if d.status == "failed":
+        raise HTTPException(502, d.message)
+    return _dep_out(d)
+
+
 @router.get("/deployments")
 def list_deployments(user: User = Depends(current_user), db: Session = Depends(get_db)):
     out = []
@@ -185,13 +216,24 @@ def undeploy(did: int, request: Request, user: User = Depends(require("training.
         raise HTTPException(404, "Deployment not found.")
     _version(db, user, d.model_version_id, write=True)
     try:
-        triton.unload(d.triton_name)
+        if d.backend == "onnxruntime_local":
+            from ..pipeline import local_serving
+            local_serving.evict((d.config or {}).get("path", ""))
+        else:
+            triton.unload(d.triton_name)
     except Exception:
         pass
     d.status = "stopped"
     db.commit()
     audit(db, request, user.id, "triton.undeploy", "deployment", d.id)
     return _dep_out(d)
+
+
+def _run(d: Deployment, x):
+    if d.backend == "onnxruntime_local":
+        from ..pipeline import local_serving
+        return local_serving.infer(d.config["path"], x)
+    return triton.infer(d.triton_name, d.config["graph"], x)
 
 
 def _infer(db, user, d: Deployment, payload: dict, image: bytes | None):
@@ -201,7 +243,7 @@ def _infer(db, user, d: Deployment, payload: dict, image: bytes | None):
     t0 = time.perf_counter()
     try:
         x = common.preprocess(cfg.get("io", {}), cfg.get("framework", ""), payload, image)
-        outs = triton.infer(d.triton_name, cfg["graph"], x)
+        outs = _run(d, x)
         ok = True
     except (ValueError, KeyError) as err:
         raise HTTPException(400, str(err))
@@ -225,6 +267,45 @@ def infer(did: int, payload: dict, user: User = Depends(current_user), db: Sessi
         raise HTTPException(404, "Deployment not found.")
     _version(db, user, d.model_version_id)
     return _infer(db, user, d, payload, None)
+
+
+class BenchIn(BaseModel):
+    requests: int = Field(50, ge=5, le=300)
+    batch: int = Field(1, ge=1, le=64)
+
+
+@router.post("/deployments/{did}/benchmark")
+def benchmark(did: int, body: BenchIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Send N requests of one batch each to the deployed model; latency percentiles and throughput."""
+    d = db.get(Deployment, did)
+    if not d:
+        raise HTTPException(404, "Deployment not found.")
+    v, _m = _version(db, user, d.model_version_id)
+    if d.status != "ready":
+        raise HTTPException(409, "This deployment is not running.")
+    from ..models import DatasetVersion, TrainingJob
+    job = db.get(TrainingJob, v.training_job_id) if v.training_job_id else None
+    ds = db.get(DatasetVersion, job.dataset_version_id) if job else None
+    cfg = d.config or {}
+    x = common.sample_inputs(v, ds.path if ds else None, cfg.get("io", {}), cfg.get("framework", ""), n=body.batch)
+    if len(x) < body.batch:
+        x = x[(list(range(len(x))) * body.batch)[:body.batch]]
+    try:
+        _run(d, x)  # warm-up
+        times = []
+        t_all = time.perf_counter()
+        for _ in range(body.requests):
+            t0 = time.perf_counter()
+            _run(d, x)
+            times.append((time.perf_counter() - t0) * 1000)
+        total = time.perf_counter() - t_all
+    except triton.TritonUnavailable as err:
+        raise HTTPException(409, str(err))
+    import numpy as np
+    t = np.array(times)
+    return {"requests": body.requests, "batch": body.batch, "backend": d.backend,
+            "p50_ms": round(float(np.percentile(t, 50)), 3), "p95_ms": round(float(np.percentile(t, 95)), 3),
+            "max_ms": round(float(t.max()), 3), "items_per_s": round(body.requests * body.batch / total, 1)}
 
 
 @router.post("/deployments/{did}/infer-image")
